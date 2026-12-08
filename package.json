@@ -2,7 +2,7 @@
   "name": "genlayer-content-verifier",
   "version": "1.0.0",
   "private": true,
-  "description": "Frontend for the GenLayer ContentVerifier intelligent contract — verify web pages by AI validator consensus.",
+  "description": "GenLayer ContentVerifier intelligent contract + Next.js console: per-request verdicts, bounded polling with resume/reset, explicit page-size limits.",
   "scripts": {
     "sync:contract": "node scripts/sync-contract.mjs",
     "predev": "npm run sync:contract",
@@ -10,7 +10,11 @@
     "prebuild": "npm run sync:contract",
     "build": "next build",
     "start": "next start",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "lint:contract": "genvm-lint check contract.py",
+    "test": "npm run test:contract && npm run test:poller",
+    "test:contract": "python3 -m pytest tests -v",
+    "test:poller": "node --test --experimental-strip-types tests/request-poller.test.ts"
   },
   "dependencies": {
     "genlayer-js": "2.2.0",

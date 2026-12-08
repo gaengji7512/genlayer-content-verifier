@@ -2,12 +2,14 @@
 
 import { useEffect, useState } from "react";
 import type { TxStage } from "@/lib/genlayer";
+import type { VerdictRecord } from "@/lib/request-poller";
 import { explorerTxUrl, type NetworkKey } from "@/lib/networks";
 import { CopyButton, StatusDot } from "@/components/primitives";
 import {
   AlertIcon,
   CheckIcon,
   ExternalIcon,
+  RefreshIcon,
   Spinner,
   XIcon,
 } from "@/components/icons";
@@ -21,6 +23,19 @@ export type TxView = {
   error?: string;
   startedAt?: number;
   finishedAt?: number;
+  /** Transaction reads this card has made in its current polling window. */
+  attempts?: number;
+};
+
+/** One submission, tracked by its own request id from signature to its record. */
+export type VerifyRequestView = TxView & {
+  requestId: string;
+  url: string;
+  keyword: string;
+  createdAt: number;
+  /** The record returned by get_request_result(this requestId). */
+  record?: VerdictRecord;
+  recordState: "waiting" | "loading" | "ready" | "missing";
 };
 
 export type Verdict = {
@@ -28,6 +43,8 @@ export type Verdict = {
   reason: string;
   url: string;
   keyword: string;
+  requestId: string;
+  fingerprint?: string;
 };
 
 const STEPS = [
@@ -36,13 +53,22 @@ const STEPS = [
   { title: "Finalized", hint: "Verdict and counters are written to contract state" },
 ];
 
-function stepState(index: number, stage: TxStage): "done" | "active" | "pending" | "failed" {
+type StepState = "done" | "active" | "pending" | "failed" | "expired";
+
+function stepState(index: number, stage: TxStage): StepState {
   const order: TxStage[] = ["signing", "submitted", "consensus", "decided", "finalized"];
   const currentIndex = order.indexOf(stage);
 
   if (stage === "failed") {
     // Everything before the consensus step is done; the current stage failed.
     return index <= 0 ? "failed" : "pending";
+  }
+  if (stage === "expired") {
+    // The transaction exists, but this polling window gave up before finality.
+    return index === 0 ? "done" : index === 1 ? "expired" : "pending";
+  }
+  if (stage === "reset") {
+    return index === 0 ? "done" : "pending";
   }
   if (stage === "idle") return "pending";
 
@@ -71,41 +97,113 @@ function useElapsed(startedAt?: number, finishedAt?: number) {
 }
 
 export function TransactionPanel({
-  tx,
+  request,
   network,
-  verdict,
+  onReadRecord,
+  onResume,
+  onReset,
+  onDismiss,
 }: {
-  tx: TxView;
+  request: VerifyRequestView;
   network: NetworkKey;
-  verdict: Verdict | null;
+  onReadRecord: (requestId: string) => void;
+  onResume: (requestId: string) => void;
+  onReset: (requestId: string) => void;
+  onDismiss: (requestId: string) => void;
 }) {
+  const tx = request;
+  const verdict: Verdict | null = request.record
+    ? {
+        matches: Boolean(request.record.matches),
+        reason: request.record.reason ?? "",
+        url: request.record.url,
+        keyword: request.record.keyword,
+        requestId: request.record.requestId,
+        fingerprint: request.record.fingerprint,
+      }
+    : null;
   const elapsed = useElapsed(tx.startedAt, tx.finishedAt);
   const failed = tx.stage === "failed";
+  const expired = tx.stage === "expired";
+  const reset = tx.stage === "reset";
   const active = ["signing", "submitted", "consensus", "decided"].includes(tx.stage);
   const txHash = tx.hash;
+  const reading = request.recordState === "loading";
 
   return (
     <section className={`card ${active ? "live-border" : ""}`}>
       <div className="flex items-center justify-between gap-3 border-b border-white/[0.06] px-5 py-4">
-        <div className="flex items-center gap-2">
-          <StatusDot tone={failed ? "error" : active ? "live" : tx.stage === "finalized" ? "ok" : "idle"} />
-          <h2 className="text-sm font-semibold text-white">Transaction</h2>
+        <div className="flex min-w-0 items-center gap-2">
+          <StatusDot
+            tone={
+              failed
+                ? "error"
+                : expired
+                  ? "warn"
+                  : active
+                    ? "live"
+                    : tx.stage === "finalized"
+                      ? request.recordState === "ready"
+                        ? "ok"
+                        : "error"
+                      : "idle"
+            }
+          />
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold text-white">
+              Request
+              {expired ? (
+                <span className="ml-2 pill border-amber-400/30 bg-amber-400/10 text-[10px] text-amber-300">
+                  polling expired
+                </span>
+              ) : reset ? (
+                <span className="ml-2 pill border-white/10 bg-white/[0.03] text-[10px] text-mist-400">
+                  tracking reset
+                </span>
+              ) : null}
+            </h2>
+            <p className="max-w-[34ch] truncate text-[11px] text-mist-500" title={tx.keyword}>
+              “{tx.keyword}”
+            </p>
+          </div>
         </div>
-        <div className="flex items-center gap-2 text-[11px] text-mist-500">
+        <div className="flex shrink-0 items-center gap-2 text-[11px] text-mist-500">
           {tx.statusName ? (
             <span className="mono rounded-md border border-white/10 bg-white/[0.03] px-1.5 py-0.5">
               {tx.statusName}
             </span>
           ) : null}
           {elapsed ? <span>{elapsed}</span> : null}
+          <button
+            type="button"
+            className="btn-quiet"
+            onClick={() => onDismiss(tx.requestId)}
+            aria-label="Remove this request from the list"
+          >
+            <XIcon className="h-3.5 w-3.5" />
+          </button>
         </div>
       </div>
 
       <div className="card-pad space-y-5">
+        <div className="rounded-xl border border-white/10 bg-ink-950/50 px-3.5 py-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-[10px] uppercase tracking-wider text-mist-600">
+                request_id (get_request_result)
+              </p>
+              <p className="mono truncate text-[12px] text-mist-200" title={tx.requestId}>
+                {tx.requestId}
+              </p>
+            </div>
+            <CopyButton value={tx.requestId} label="Copy" className="btn-quiet shrink-0" />
+          </div>
+          <p className="mt-1.5 break-all text-[11px] leading-relaxed text-mist-500">{tx.url}</p>
+        </div>
+
         {tx.stage === "idle" ? (
           <p className="text-xs leading-relaxed text-mist-500">
-            No transaction yet. Submit a verification and this panel follows it from
-            signature to finality.
+            Waiting for this request to start.
           </p>
         ) : (
           <ol className="space-y-4">
@@ -122,13 +220,17 @@ export function TransactionPanel({
                             ? "border-aqua-400/50 bg-aqua-400/10 text-aqua-300"
                             : state === "failed"
                               ? "border-rose-400/40 bg-rose-400/10 text-rose-300"
-                              : "border-white/10 bg-white/[0.02] text-mist-600"
+                              : state === "expired"
+                                ? "border-amber-400/40 bg-amber-400/10 text-amber-300"
+                                : "border-white/10 bg-white/[0.02] text-mist-600"
                       }`}
                     >
                       {state === "done" ? (
                         <CheckIcon className="h-3.5 w-3.5" />
                       ) : state === "failed" ? (
                         <XIcon className="h-3.5 w-3.5" />
+                      ) : state === "expired" ? (
+                        <AlertIcon className="h-3.5 w-3.5" />
                       ) : state === "active" ? (
                         <Spinner className="h-3 w-3" />
                       ) : (
@@ -140,7 +242,9 @@ export function TransactionPanel({
                         className={`mt-1 w-px flex-1 ${
                           stepState(index + 1, tx.stage) === "pending"
                             ? "bg-white/10"
-                            : "bg-mint-400/30"
+                            : stepState(index + 1, tx.stage) === "expired"
+                              ? "bg-amber-400/30"
+                              : "bg-mint-400/30"
                         }`}
                         style={{ minHeight: 18 }}
                       />
@@ -155,7 +259,7 @@ export function TransactionPanel({
                       {step.title}
                     </p>
                     <p className="text-[11px] leading-relaxed text-mist-600">
-                      {index === 1 && state === "active" && tx.phaseLabel
+                      {index === 1 && (state === "active" || state === "expired") && tx.phaseLabel
                         ? tx.phaseLabel
                         : step.hint}
                     </p>
@@ -170,15 +274,125 @@ export function TransactionPanel({
           <p className="text-[11px] text-mist-500">Approve the transaction in your wallet…</p>
         ) : null}
 
+        {/* ------------------------------------------- polling expired: resume / reset */}
+        {expired ? (
+          <div className="space-y-2.5 rounded-xl border border-amber-400/30 bg-amber-400/[0.06] px-3.5 py-3">
+            <div className="flex items-start gap-2 text-[11px] leading-relaxed text-amber-200">
+              <AlertIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>
+                Polling expired after {tx.attempts ?? 0} reads before this transaction finalized.
+                Nothing was resubmitted: this card still belongs to request_id{" "}
+                <span className="mono">{tx.requestId}</span>
+                {txHash ? (
+                  <>
+                    {" "}
+                    and transaction <span className="mono">{txHash.slice(0, 10)}…</span>
+                  </>
+                ) : null}
+                .
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => onResume(tx.requestId)}
+                disabled={!txHash}
+              >
+                <RefreshIcon className="h-3.5 w-3.5" />
+                Resume polling
+              </button>
+              <button
+                type="button"
+                className="btn-quiet"
+                onClick={() => onReadRecord(tx.requestId)}
+                disabled={reading}
+              >
+                {reading ? <Spinner className="h-3 w-3" /> : null}
+                Check record now
+              </button>
+              <button type="button" className="btn-quiet" onClick={() => onReset(tx.requestId)}>
+                <XIcon className="h-3.5 w-3.5" />
+                Reset request
+              </button>
+            </div>
+            <p className="text-[10px] leading-relaxed text-amber-300/70">
+              Resume follows the same transaction hash and reads only this request_id. Reset stops
+              tracking and clears this card without sending another transaction.
+            </p>
+          </div>
+        ) : null}
+
+        {/* ------------------------------------------------------- tracking reset */}
+        {reset ? (
+          <div className="space-y-2.5 rounded-xl border border-white/10 bg-white/[0.02] px-3.5 py-3">
+            <div className="flex items-start gap-2 text-[11px] leading-relaxed text-mist-400">
+              <AlertIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>
+                Tracking was reset. The transaction is unchanged and no new one was sent — its
+                verdict is still read with{" "}
+                <span className="mono text-mist-200">get_request_result({tx.requestId})</span>.
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                className="btn-quiet"
+                onClick={() => onReadRecord(tx.requestId)}
+                disabled={reading}
+              >
+                {reading ? <Spinner className="h-3 w-3" /> : null}
+                Read record
+              </button>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => onResume(tx.requestId)}
+                disabled={!txHash}
+              >
+                <RefreshIcon className="h-3.5 w-3.5" />
+                Resume polling
+              </button>
+              <button type="button" className="btn-quiet" onClick={() => onDismiss(tx.requestId)}>
+                Dismiss
+              </button>
+            </div>
+          </div>
+        ) : null}
+
         {tx.executionResult && tx.executionResult !== "FINISHED_WITH_RETURN" ? (
           <div className="flex items-start gap-2 rounded-xl border border-amber-400/25 bg-amber-400/[0.06] px-3 py-2 text-[11px] leading-relaxed text-amber-300">
             <AlertIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>
               Execution finished with <span className="mono">{tx.executionResult}</span>. The
-              contract reverted, so state was not updated — check the URL and that the page is
-              publicly reachable.
+              contract reverted, so no record exists for this request_id — check the URL and
+              that the page is publicly reachable.
             </span>
           </div>
+        ) : null}
+
+        {request.recordState === "missing" && !expired && !reset ? (
+          <div className="flex items-start gap-2 rounded-xl border border-amber-400/25 bg-amber-400/[0.06] px-3 py-2 text-[11px] leading-relaxed text-amber-300">
+            <AlertIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>
+              This transaction is finalized, but `get_request_result({tx.requestId})` returned
+              no record yet. The result is never taken from another request; read it again by
+              this request_id.
+            </span>
+            <button
+              type="button"
+              className="btn-quiet ml-auto shrink-0"
+              onClick={() => onReadRecord(tx.requestId)}
+              disabled={reading}
+            >
+              {reading ? <Spinner className="h-3 w-3" /> : null}
+              <span>Read again</span>
+            </button>
+          </div>
+        ) : null}
+
+        {request.recordState === "ready" && !verdict ? (
+          <p className="text-[11px] text-mist-500">Record loaded.</p>
         ) : null}
 
         {tx.error ? (
@@ -235,6 +449,14 @@ export function TransactionPanel({
             </p>
             <p className="mt-1.5 break-all text-[11px] text-mist-500">
               “{verdict.keyword}” on {verdict.url}
+            </p>
+            <p className="mt-1 break-all text-[10px] text-mist-600">
+              record for request_id <span className="mono">{verdict.requestId}</span>
+              {verdict.fingerprint ? (
+                <>
+                  {" · "}page fingerprint <span className="mono">{verdict.fingerprint}</span>
+                </>
+              ) : null}
             </p>
           </div>
         ) : null}

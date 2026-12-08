@@ -21,7 +21,7 @@ export const metadata: Metadata = {
   metadataBase: siteUrl,
   title: "Content Verifier — on-chain AI page verification on GenLayer",
   description:
-    "ContentVerifier is a GenLayer intelligent contract that checks whether a live web page satisfies a condition, using decentralized AI validator consensus. Full transaction lifecycle in the browser.",
+    "Content Verifier is a GenLayer intelligent contract (`ContentVerifier`) that checks whether a live web page satisfies a condition, using decentralized AI validator consensus. Full transaction lifecycle in the browser.",
   applicationName: "Content Verifier",
   keywords: [
     "GenLayer",
@@ -62,16 +62,30 @@ const METHOD_ROWS = [
   {
     name: "verify_url_keyword",
     kind: "write",
-    signature: "verify_url_keyword(url: str, target_keyword: str) -> bool",
+    signature: "verify_url_keyword(url: str, target_keyword: str, request_id: str) -> bool",
     description:
-      "Fetches the page, renders it to text, and asks the LLM whether the page satisfies the condition. The verdict is written only when validators independently reach the same boolean.",
+      "Fetches the page, renders it to text, and asks the LLM whether the page satisfies the condition. The verdict is written under request_id only when validators independently reach the same boolean. Reusing an id reverts.",
+  },
+  {
+    name: "get_request_result",
+    kind: "view",
+    signature: "get_request_result(request_id: str) -> str",
+    description:
+      "Returns the JSON record stored for exactly that submission — url, condition, matches, reason, fingerprint and seq — or an empty string when the id was never recorded. The console reads this, never a global latest value.",
   },
   {
     name: "get_stats",
     kind: "view",
     signature: "get_stats() -> dict",
     description:
-      "Returns verified_count, matched_count, latest_url, latest_keyword, latest_result and latest_reason — the panel above reads this directly from the contract.",
+      "Aggregate counters only: verified_count and matched_count. There is no latest_result field to misattribute a verdict with.",
+  },
+  {
+    name: "get_limits",
+    kind: "view",
+    signature: "get_limits() -> dict",
+    description:
+      "The explicit limits this deployment enforces, including max_page_chars (12,000). A page whose rendered text exceeds that limit reverts with page_too_large before any LLM call — no verdict is ever judged from a truncated prefix.",
   },
 ];
 
@@ -155,7 +169,7 @@ export default function Home() {
               </h1>
 
               <p className="mt-5 max-w-xl text-[15px] leading-relaxed text-mist-300">
-                ContentVerifier is an intelligent contract that reads a live URL and a
+                Content Verifier is an intelligent contract that reads a live URL and a
                 condition, then lets independent validators re-fetch the page and vote
                 before anything is stored. No oracle, no API key, no single server to
                 trust.
@@ -214,6 +228,14 @@ export default function Home() {
                     <p className="text-[10px] uppercase tracking-wider text-mist-600">condition</p>
                     <p className="mono mt-0.5 text-[12px] text-mist-200">
                       &ldquo;intelligent contract&rdquo;
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-white/[0.07] bg-ink-950/70 px-3 py-2">
+                    <p className="text-[10px] uppercase tracking-wider text-mist-600">
+                      request_id
+                    </p>
+                    <p className="mono mt-0.5 truncate text-[12px] text-mist-200">
+                      9f0f1c0e-6a1a-4c6e-9d35-0f0b1a2c3d4e
                     </p>
                   </div>
                 </div>
@@ -295,12 +317,12 @@ export default function Home() {
                 {
                   step: "02",
                   title: "Submit a verification",
-                  body: "The frontend signs verify_url_keyword(url, condition). Every validator fetches the page independently and answers the same yes/no task.",
+                  body: "The frontend signs verify_url_keyword(url, condition, request_id). Every validator fetches the page independently and answers the same yes/no task.",
                 },
                 {
                   step: "03",
-                  title: "Read the stored result",
-                  body: "Once finalized, get_stats() returns the counters and the latest verdict. The transaction hash is your proof.",
+                  title: "Read this request's result",
+                  body: "Once finalized, the app reads get_request_result(request_id) for that submission alone — identical or concurrent submissions each keep their own verdict.",
                 },
               ].map((item) => (
                 <div key={item.step} className="card card-pad">
@@ -368,7 +390,9 @@ export default function Home() {
                   <li className="flex gap-2.5">
                     <CheckIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-mint-400" />
                     Page text is treated as untrusted data: the prompt forbids following
-                    instructions found inside the page and caps the text at 12,000 characters.
+                    instructions found inside the page, and a page longer than 12,000
+                    characters is rejected (page_too_large) rather than judged from a cut-off
+                    prefix.
                   </li>
                   <li className="flex gap-2.5">
                     <CheckIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-mint-400" />
@@ -387,7 +411,7 @@ export default function Home() {
           <div className="flex items-center gap-2.5">
             <Image src="/logo.png" alt="" width={24} height={24} className="rounded-md" />
             <span className="text-[11px] text-mist-600">
-              ContentVerifier · an intelligent contract on GenLayer
+              Content Verifier · an intelligent contract on GenLayer
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-4 text-[11px] text-mist-500">
