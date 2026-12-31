@@ -3,21 +3,37 @@
 import { useState } from "react";
 import { ArrowRightIcon } from "@/components/icons";
 
-const EXAMPLES: Array<{ label: string; url: string; keyword: string }> = [
+type Example = {
+  label: string;
+  url: string;
+  keyword: string;
+  expectedMatch: boolean;
+};
+
+const EXAMPLES: Example[] = [
   {
-    label: "This repository",
+    label: "Try: this repository",
     url: "https://github.com/gaengji7512/genlayer-content-verifier",
     keyword: "ContentVerifier",
+    expectedMatch: true,
   },
   {
-    label: "GenLayer docs",
+    label: "Try: GenLayer docs",
     url: "https://docs.genlayer.com",
-    keyword: "intelligent contract",
+    keyword: "Intelligent Contracts",
+    expectedMatch: true,
   },
   {
-    label: "GenLayer site",
+    label: "Try: GenLayer site",
     url: "https://genlayer.com",
-    keyword: "AI",
+    keyword: "The Adjudication Layer for the Agentic Economy",
+    expectedMatch: true,
+  },
+  {
+    label: "Try: expected false",
+    url: "https://example.com",
+    keyword: "announces an airdrop",
+    expectedMatch: false,
   },
 ];
 
@@ -31,6 +47,13 @@ export function VerifyForm({
   const [url, setUrl] = useState("");
   const [keyword, setKeyword] = useState("");
   const [error, setError] = useState<string | null>(null);
+
+  function applyExample(example: Example) {
+    // Always replace both fields so a chip never leaves a stale condition behind.
+    setUrl(example.url);
+    setKeyword(example.keyword);
+    setError(null);
+  }
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -94,24 +117,25 @@ export function VerifyForm({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-[11px] font-medium uppercase tracking-wider text-mist-600">
-          Try
-        </span>
         {EXAMPLES.map((example) => (
           <button
             key={example.label}
             type="button"
-            className="rounded-full border border-white/10 bg-white/[0.02] px-2.5 py-1 text-[11px] text-mist-300 transition hover:border-iris-400/40 hover:text-white"
-            onClick={() => {
-              setUrl(example.url);
-              setKeyword(example.keyword);
-              setError(null);
-            }}
+            className={`rounded-full border px-2.5 py-1 text-[11px] transition ${
+              example.expectedMatch
+                ? "border-white/10 bg-white/[0.02] text-mist-300 hover:border-iris-400/40 hover:text-white"
+                : "border-amber-400/25 bg-amber-400/[0.06] text-amber-200 hover:border-amber-300/50 hover:text-amber-100"
+            }`}
+            onClick={() => applyExample(example)}
           >
             {example.label}
           </button>
         ))}
       </div>
+      <p className="text-[11px] leading-relaxed text-mist-600">
+        Each chip fills both the URL and a condition. “Try: expected false” is a
+        mismatch example.
+      </p>
 
       {error ? (
         <p className="rounded-lg border border-rose-400/25 bg-rose-400/[0.06] px-3 py-2 text-xs text-rose-300">
