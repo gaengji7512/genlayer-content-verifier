@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ADDRESS_PATTERN, truncateMiddle, type WalletAddress } from "@/lib/genlayer";
+import { defaultContractAddress, isPublicContract } from "@/lib/deployment";
 import { explorerAddressUrl, STUDIO_URL, type NetworkKey } from "@/lib/networks";
 import { CopyButton, StatusDot } from "@/components/primitives";
 import { CodeIcon, ExternalIcon, Spinner } from "@/components/icons";
@@ -27,12 +28,16 @@ export function ContractPanel({
   onCheck: () => void;
   onOpenSource: () => void;
 }) {
+  const builtIn = defaultContractAddress(network);
+  const usingPublic = isPublicContract(network, address);
+  const [advancedOpen, setAdvancedOpen] = useState(!builtIn);
   const [draft, setDraft] = useState(address);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     setDraft(address);
-  }, [address]);
+    if (!builtIn) setAdvancedOpen(true);
+  }, [address, builtIn]);
 
   const dirty = draft.trim() !== address;
 
@@ -65,38 +70,11 @@ export function ContractPanel({
       </div>
 
       <div className="card-pad space-y-3">
-        <div>
-          <label className="label" htmlFor="contract-address">
-            Deployed ContentVerifier address
-          </label>
-          <div className="flex gap-2">
-            <input
-              id="contract-address"
-              className="input mono text-[12px]"
-              placeholder="0x…"
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              spellCheck={false}
-              autoComplete="off"
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  save();
-                }
-              }}
-            />
-            <button type="button" className="btn-ghost shrink-0" onClick={save} disabled={!dirty && !!address}>
-              Save
-            </button>
-          </div>
-          {error ? <p className="mt-1.5 text-[11px] text-rose-300">{error}</p> : null}
-        </div>
-
         {address ? (
           <div className="rounded-xl border border-white/10 bg-ink-950/50 px-3.5 py-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] uppercase tracking-wider text-mist-600">
-                Active contract
+                {usingPublic ? "Public contract" : "Active contract"}
               </span>
               <div className="flex items-center gap-1">
                 <CopyButton value={address} />
@@ -111,9 +89,10 @@ export function ContractPanel({
                 </a>
               </div>
             </div>
-            <p className="mono mt-1 text-[13px] text-mist-100" title={address}>
-              {truncateMiddle(address, 12, 8)}
+            <p className="mono mt-1 break-all text-[13px] text-mist-100" title={address}>
+              {address}
             </p>
+            <p className="mt-1 text-[11px] text-mist-500">{truncateMiddle(address, 12, 8)}</p>
 
             <div className="mt-2 flex items-start justify-between gap-3">
               <div className="text-[11px] leading-relaxed">
@@ -156,11 +135,59 @@ export function ContractPanel({
           </div>
         ) : (
           <p className="text-[11px] leading-relaxed text-mist-600">
-            Nothing saved for this network. Deploy <span className="mono text-mist-300">contract.py</span>{" "}
-            in GenLayer Studio, then paste the address here — it is remembered per
-            network in this browser.
+            No built-in contract on this network. Paste a deployed ContentVerifier
+            address below, or switch back to GenLayer Studio to use the public one.
           </p>
         )}
+
+        <details
+          className="rounded-xl border border-white/[0.07] bg-ink-950/30 px-3.5 py-3"
+          open={advancedOpen}
+          onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
+        >
+          <summary className="cursor-pointer text-[12px] font-medium text-mist-300">
+            Advanced: override contract address
+          </summary>
+          <div className="mt-3">
+            <label className="label" htmlFor="contract-address">
+              Deployed ContentVerifier address
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="contract-address"
+                className="input mono text-[12px]"
+                placeholder="0x…"
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                spellCheck={false}
+                autoComplete="off"
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    save();
+                  }
+                }}
+              />
+              <button type="button" className="btn-ghost shrink-0" onClick={save} disabled={!dirty && !!address}>
+                Save
+              </button>
+            </div>
+            {error ? <p className="mt-1.5 text-[11px] text-rose-300">{error}</p> : null}
+            {builtIn && !usingPublic ? (
+              <button
+                type="button"
+                className="btn-quiet mt-2"
+                onClick={() => onSave(builtIn as WalletAddress)}
+              >
+                Restore public Studio contract
+              </button>
+            ) : null}
+            <p className="mt-2 text-[11px] leading-relaxed text-mist-600">
+              Overrides are remembered per network in this browser. Leave this closed
+              to use the public deployment.
+            </p>
+          </div>
+        </details>
 
         <div className="flex items-center justify-between gap-2 pt-1">
           <a
@@ -169,10 +196,12 @@ export function ContractPanel({
             target="_blank"
             rel="noreferrer noopener"
           >
-            Deploy in GenLayer Studio
+            Deploy your own in GenLayer Studio
             <ExternalIcon className="h-3 w-3" />
           </a>
-          <span className="text-[10px] text-mist-600">Saved locally</span>
+          <span className="text-[10px] text-mist-600">
+            {usingPublic ? "Built-in default" : "Custom override"}
+          </span>
         </div>
       </div>
     </section>

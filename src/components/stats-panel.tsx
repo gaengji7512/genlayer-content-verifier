@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { RequestRecord, VerificationStats } from "@/lib/genlayer";
+import { explorerAddressUrl, type NetworkKey } from "@/lib/networks";
 import { RefreshIcon, Spinner, ExternalIcon, AlertIcon } from "@/components/icons";
 import { StatusDot } from "@/components/primitives";
 
@@ -75,11 +76,15 @@ export function StatsPanel({
   onRefresh,
   onLookup,
   disabled,
+  network,
+  address,
 }: {
   status: StatsState;
   onRefresh: () => void;
   onLookup: (requestId: string) => Promise<RequestRecord | null>;
   disabled: boolean;
+  network: NetworkKey;
+  address: string;
 }) {
   const data = status.state === "ready" ? status.data : null;
   const rate =
@@ -160,6 +165,17 @@ export function StatsPanel({
               <span className="mono text-mist-300">get_request_result(request_id)</span> — this
               contract has no global “latest result” to mix requests up with.
             </p>
+            {address ? (
+              <a
+                className="link inline-flex items-center gap-1 text-[11px]"
+                href={explorerAddressUrl(network, address)}
+                target="_blank"
+                rel="noreferrer noopener"
+              >
+                View this contract on the explorer
+                <ExternalIcon className="h-3 w-3" />
+              </a>
+            ) : null}
 
             <div className="rounded-xl border border-white/[0.07] bg-ink-950/40 px-3.5 py-3">
               <label className="text-[10px] uppercase tracking-[0.12em] text-mist-600" htmlFor="lookup-id">

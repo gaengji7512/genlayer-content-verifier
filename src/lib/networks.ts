@@ -24,8 +24,8 @@ export const NETWORKS: Record<NetworkKey, NetworkInfo> = {
     explorerUrl: "https://explorer-studio.genlayer.com",
     isStudio: true,
     description:
-      "Browser simulator network. No real assets, instant deploy from the Studio IDE.",
-    feeNote: "Simulator GEN — fund the test account from Studio if a write needs gas.",
+      "Public demo network. Throwaway signers are funded automatically — no wallet or purchase.",
+    feeNote: "Simulator GEN is credited automatically for the in-browser signer.",
     faucetUrl: "https://studio.genlayer.com",
   },
   testnetBradbury: {
@@ -33,8 +33,8 @@ export const NETWORKS: Record<NetworkKey, NetworkInfo> = {
     label: "Bradbury Testnet",
     shortLabel: "Bradbury",
     chainId: 4221,
-    rpcUrl: "https://rpc.testnet-chain.genlayer.com",
-    explorerUrl: "https://explorer-bradbury.genlayer.com",
+    rpcUrl: "https://rpc.bradbury.genlayer.com",
+    explorerUrl: "https://scan.bradbury.genlayer.com",
     isStudio: false,
     description:
       "Public GenLayer testnet. Transactions are signed, priced, and finalized by real validators.",
@@ -44,8 +44,8 @@ export const NETWORKS: Record<NetworkKey, NetworkInfo> = {
 };
 
 export const NETWORK_LIST: NetworkInfo[] = [
-  NETWORKS.testnetBradbury,
   NETWORKS.studionet,
+  NETWORKS.testnetBradbury,
 ];
 
 export function isNetworkKey(value: unknown): value is NetworkKey {

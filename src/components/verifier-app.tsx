@@ -21,6 +21,7 @@ import {
   readRequestRecord,
   readStats,
   requestWalletAddress,
+  ensureStudioFunds,
   ensureWalletChain,
   submitVerification,
   waitForRequestRecord,
@@ -38,12 +39,19 @@ import {
   type PollUpdate,
 } from "@/lib/request-poller";
 import { isNetworkKey, networkInfo, type NetworkKey } from "@/lib/networks";
+import {
+  DEFAULT_NETWORK,
+  defaultContractAddress,
+} from "@/lib/deployment";
 
 const STORAGE = {
+  defaults: "glcv:defaults",
   network: "glcv:network",
   contract: (network: NetworkKey) => `glcv:contract:${network}`,
   signerKey: "glcv:signer-key",
 };
+
+const DEFAULTS_VERSION = "public-studio-v1";
 
 const STATS_AUTO_REFRESH_MS = 30_000;
 const BUSY_STAGES = ["signing", "submitted", "consensus", "decided"];
@@ -85,13 +93,14 @@ function viewPatch(update: PollUpdate): Partial<VerifyRequestView> {
 
 export function VerifierApp() {
   const [hydrated, setHydrated] = useState(false);
-  const [network, setNetwork] = useState<NetworkKey>("testnetBradbury");
+  const [network, setNetwork] = useState<NetworkKey>(DEFAULT_NETWORK);
   const [readClient, setReadClient] = useState<Client | null>(null);
 
   const [wallet, setWallet] = useState<WalletSummary | null>(null);
   const [signerClient, setSignerClient] = useState<Client | null>(null);
   const [balance, setBalance] = useState<bigint | undefined>(undefined);
   const [connecting, setConnecting] = useState(false);
+  const [signerReady, setSignerReady] = useState(false);
   const [connectionInfo, setConnectionInfo] = useState<string | null>(null);
   const [connectionWarning, setConnectionWarning] = useState<string | null>(null);
 
@@ -108,6 +117,7 @@ export function VerifierApp() {
   /** Bumped whenever the connection/network/contract changes: old pollers stop. */
   const sessionRef = useRef(0);
   const statsSeq = useRef(0);
+  const autoSignerStarted = useRef(false);
   /** Serializes broadcasting only, so concurrent submits never share a nonce. */
   const writeQueueRef = useRef<Promise<unknown>>(Promise.resolve());
   /** One bounded poller per request_id. */
@@ -115,7 +125,7 @@ export function VerifierApp() {
 
   const addressReady = ADDRESS_PATTERN.test(contractAddress);
   // Writes need a signer and a contract whose schema proves the request_id API.
-  const canWrite = Boolean(signerClient && addressReady && probe.state === "ok");
+  const canWrite = Boolean(signerClient && signerReady && addressReady && probe.state === "ok");
 
   const updateRequest = useCallback(
     (requestId: string, patch: Partial<VerifyRequestView>) => {
@@ -164,6 +174,18 @@ export function VerifierApp() {
 
   /* ---------------------------------------------------------------- hydration */
   useEffect(() => {
+    try {
+      const defaults = localStorage.getItem(STORAGE.defaults);
+      if (defaults !== DEFAULTS_VERSION) {
+        localStorage.setItem(STORAGE.defaults, DEFAULTS_VERSION);
+        localStorage.setItem(STORAGE.network, DEFAULT_NETWORK);
+        setNetwork(DEFAULT_NETWORK);
+        setHydrated(true);
+        return;
+      }
+    } catch {
+      /* storage can be unavailable in private modes */
+    }
     const stored = readStoredNetwork();
     if (stored) setNetwork(stored);
     setHydrated(true);
@@ -205,7 +227,8 @@ export function VerifierApp() {
     } catch {
       stored = "";
     }
-    setContractAddress(ADDRESS_PATTERN.test(stored) ? stored : "");
+    const fallback = defaultContractAddress(network);
+    setContractAddress(ADDRESS_PATTERN.test(stored) ? stored : fallback);
     setProbe({ state: "idle" });
     setStats({ state: "idle" });
   }, [hydrated, network]);
@@ -328,11 +351,26 @@ export function VerifierApp() {
       cancelInFlight("Canceled: the signer changed.");
       setSignerClient(client);
       setWallet({ kind: "wallet", address });
+      setSignerReady(false);
+
+      let fundWarning: string | null = null;
+      if (network === "studionet") {
+        try {
+          const funded = await ensureStudioFunds(address);
+          setBalance(funded);
+        } catch (fundError) {
+          fundWarning = `Wallet connected, but Studio funding did not finish: ${errorMessage(fundError)}`;
+        }
+      }
+      setSignerReady(true);
 
       if (switchWarning) {
         setConnectionWarning(
           `Wallet connected, but switching to ${networkInfo(network).label} did not finish: ${switchWarning}`,
         );
+      } else if (fundWarning) {
+        setConnectionWarning(fundWarning);
+        setConnectionInfo(`Connected on ${networkInfo(network).label}.`);
       } else {
         setConnectionInfo(`Connected on ${networkInfo(network).label}.`);
       }
@@ -368,17 +406,40 @@ export function VerifierApp() {
       cancelInFlight("Canceled: the signer changed.");
       setSignerClient(client);
       setWallet({ kind: "local", address });
-      setConnectionInfo(
-        network === "testnetBradbury"
-          ? "Throwaway signer created for this tab. Fund it from the faucet if the balance is zero."
-          : "Throwaway signer created for this tab.",
-      );
+      setSignerReady(false);
+      if (network === "studionet") {
+        try {
+          const funded = await ensureStudioFunds(address);
+          setBalance(funded);
+          setConnectionInfo("Ready. Studio funded a throwaway signer for this tab.");
+        } catch (fundError) {
+          setConnectionInfo("Throwaway signer created for this tab.");
+          setConnectionWarning(
+            `Could not auto-fund this Studio signer: ${errorMessage(fundError)}`,
+          );
+        }
+      } else {
+        setConnectionInfo(
+          "Throwaway signer created for this tab. Fund it from the faucet if the balance is zero.",
+        );
+      }
+      setSignerReady(true);
     } catch (error) {
       setConnectionWarning(errorMessage(error));
     } finally {
       setConnecting(false);
     }
   }
+
+  // First-time Studio visitors should be able to submit immediately.
+  useEffect(() => {
+    if (!hydrated || wallet || connecting || autoSignerStarted.current) return;
+    if (network !== "studionet") return;
+    autoSignerStarted.current = true;
+    void useTestSigner();
+    // useTestSigner closes over the current network; re-run only when those gates change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hydrated, wallet, connecting, network]);
 
   function disconnect() {
     providerRef.current = null;
@@ -391,6 +452,7 @@ export function VerifierApp() {
     cancelInFlight("Canceled: the signer was disconnected.");
     setSignerClient(null);
     setWallet(null);
+    setSignerReady(false);
     setBalance(undefined);
     setConnectionInfo(null);
     setConnectionWarning(null);
@@ -415,10 +477,30 @@ export function VerifierApp() {
         const { client, address } = await createLocalSignerClient(next, privateKeyRef.current);
         setSignerClient(client);
         setWallet({ kind: "local", address });
+        setSignerReady(false);
+        if (next === "studionet") {
+          try {
+            const funded = await ensureStudioFunds(address);
+            setBalance(funded);
+          } catch (fundError) {
+            setConnectionWarning(`Could not auto-fund this Studio signer: ${errorMessage(fundError)}`);
+          }
+        }
+        setSignerReady(true);
       } else if (wallet.kind === "wallet" && providerRef.current) {
         const client = await createWalletClient(next, wallet.address, providerRef.current);
         const warning = await ensureWalletChain(providerRef.current, next);
         setSignerClient(client);
+        setSignerReady(false);
+        if (next === "studionet") {
+          try {
+            const funded = await ensureStudioFunds(wallet.address);
+            setBalance(funded);
+          } catch (fundError) {
+            setConnectionWarning(`Could not auto-fund this Studio wallet: ${errorMessage(fundError)}`);
+          }
+        }
+        setSignerReady(true);
         if (warning) setConnectionWarning(`Network switch: ${warning}`);
       }
     } catch (error) {
@@ -430,15 +512,19 @@ export function VerifierApp() {
   /* --------------------------------------------------------------- save address */
   function saveAddress(address: WalletAddress | null) {
     cancelInFlight("Canceled: the contract address changed before this request finished.");
-    setContractAddress(address ?? "");
+    const next = address ?? defaultContractAddress(network);
+    setContractAddress(next);
     setProbe({ state: "idle" });
     try {
-      if (address) localStorage.setItem(STORAGE.contract(network), address);
-      else localStorage.removeItem(STORAGE.contract(network));
+      if (address && address.toLowerCase() !== defaultContractAddress(network).toLowerCase()) {
+        localStorage.setItem(STORAGE.contract(network), address);
+      } else {
+        localStorage.removeItem(STORAGE.contract(network));
+      }
     } catch {
       /* ignore */
     }
-    if (!address) setStats({ state: "idle" });
+    if (!next) setStats({ state: "idle" });
   }
 
   /* ------------------------------------------------------------- poller factory */
@@ -761,6 +847,8 @@ export function VerifierApp() {
             onRefresh={() => void refreshStats()}
             onLookup={lookupRequest}
             disabled={!addressReady || !readClient}
+            network={network}
+            address={contractAddress}
           />
         </div>
       </div>

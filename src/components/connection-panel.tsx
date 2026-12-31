@@ -111,16 +111,36 @@ export function ConnectionPanel({
 
             {balance === 0n ? (
               <p className="text-[11px] leading-relaxed text-amber-300">
-                This signer has no GEN yet. A write needs gas — fund it from the{" "}
-                <a
-                  className="link"
-                  href={network === "studionet" ? "https://studio.genlayer.com" : "https://testnet-faucet.genlayer.foundation"}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                >
-                  {network === "studionet" ? "Studio simulator" : "Bradbury faucet"}
-                </a>{" "}
-                first.
+                {network === "studionet" ? (
+                  <>
+                    This Studio signer has no GEN yet. The app funds throwaway
+                    signers automatically; if the balance stays at zero, retry
+                    the signer or use the{" "}
+                    <a
+                      className="link"
+                      href="https://studio.genlayer.com"
+                      target="_blank"
+                      rel="noreferrer noopener"
+                    >
+                      Studio faucet
+                    </a>
+                    .
+                  </>
+                ) : (
+                  <>
+                    This signer has no GEN yet. A Bradbury write needs testnet
+                    GEN from the{" "}
+                    <a
+                      className="link"
+                      href="https://testnet-faucet.genlayer.foundation"
+                      target="_blank"
+                      rel="noreferrer noopener"
+                    >
+                      Bradbury faucet
+                    </a>{" "}
+                    first.
+                  </>
+                )}
               </p>
             ) : null}
 
@@ -149,9 +169,8 @@ export function ConnectionPanel({
               Use a throwaway test signer
             </button>
             <p className="text-[11px] leading-relaxed text-mist-600">
-              MetaMask (or any EIP-1193 wallet) signs as you. The test signer is a
-              key generated in this tab — nothing to install, kept only for this
-              session.
+              On Studio the app creates a throwaway signer for you. MetaMask is
+              optional. The test signer stays in this tab only.
             </p>
           </div>
         )}

@@ -474,6 +474,39 @@ export async function getBalance(client: Client, address: WalletAddress): Promis
   return client.getBalance({ address });
 }
 
+const STUDIO_FUND_WEI = "10000000000000000000"; // 10 GEN of simulator funds
+
+async function studioRpc(method: string, params: unknown[]): Promise<unknown> {
+  const response = await fetch(networkInfo("studionet").rpcUrl, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+  const payload = (await response.json()) as { result?: unknown; error?: { message?: string } };
+  if (payload.error) {
+    throw new Error(payload.error.message || `Studio RPC ${method} failed`);
+  }
+  return payload.result;
+}
+
+/**
+ * Studionet accounts start empty. The public Studio RPC exposes a faucet
+ * (`sim_fundAccount`) so a first-time visitor can write without buying GEN
+ * or filling an external faucet form.
+ */
+export async function ensureStudioFunds(address: WalletAddress): Promise<bigint> {
+  const current = BigInt(String(await studioRpc("eth_getBalance", [address, "latest"])));
+  if (current > 0n) return current;
+
+  await studioRpc("sim_fundAccount", [address, STUDIO_FUND_WEI]);
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const next = BigInt(String(await studioRpc("eth_getBalance", [address, "latest"])));
+    if (next > 0n) return next;
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+  throw new Error("Studio did not credit simulator GEN to this signer.");
+}
+
 export function formatGen(value: bigint | undefined): string {
   if (value == null) return "—";
   const whole = Number(value) / 1e18;
