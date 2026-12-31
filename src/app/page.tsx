@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import Image from "next/image";
 import { VerifierApp } from "@/components/verifier-app";
+import { UsageStrip } from "@/components/usage-strip";
 import {
   ArrowRightIcon,
   CheckIcon,
@@ -9,7 +10,8 @@ import {
   GlobeIcon,
   ShieldIcon,
 } from "@/components/icons";
-import { DOCS_URL, REPO_URL, STUDIO_URL } from "@/lib/networks";
+import { DOCS_URL, REPO_URL, STUDIO_URL, explorerAddressUrl, explorerTxUrl } from "@/lib/networks";
+import { PUBLIC_DEPLOYMENT } from "@/lib/deployment";
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL
   ? new URL(process.env.NEXT_PUBLIC_SITE_URL)
@@ -272,14 +274,16 @@ export default function Home() {
           </div>
         </section>
 
+        <UsageStrip />
+
         {/* -------------------------------------------------------------- app */}
         <section id="app" className="mx-auto max-w-6xl scroll-mt-20 px-4 py-10 sm:px-6 sm:py-12">
           <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
             <div>
               <h2 className="text-xl font-semibold text-white sm:text-2xl">Live contract console</h2>
               <p className="mt-1 text-sm text-mist-500">
-                Connect a signer, point it at a deployed ContentVerifier, and run a real
-                transaction.
+                The public Studio contract is already selected. A throwaway signer is
+                created for you — submit a URL and condition to run a real transaction.
               </p>
             </div>
             <a
@@ -311,8 +315,8 @@ export default function Home() {
               {[
                 {
                   step: "01",
-                  title: "Deploy the contract",
-                  body: "Open GenLayer Studio, paste contract.py, and deploy to Studio or Bradbury. Copy the deployed address into the console above.",
+                  title: "Open the app",
+                  body: "The public ContentVerifier on GenLayer Studio is already wired in. No wallet purchase and no address paste are required.",
                 },
                 {
                   step: "02",
@@ -333,8 +337,48 @@ export default function Home() {
               ))}
             </div>
 
+            <div id="contract" className="mt-10 card card-pad scroll-mt-20">
+              <h3 className="text-sm font-semibold text-white">Public deployment</h3>
+              <p className="mt-2 text-[12px] leading-relaxed text-mist-400">
+                Every visitor writes to this one Studio contract, so explorer
+                transaction counts and unique senders stay comparable.
+              </p>
+              <dl className="mt-4 grid gap-3 text-[12px] sm:grid-cols-2">
+                <div>
+                  <dt className="text-[10px] uppercase tracking-wider text-mist-600">Network</dt>
+                  <dd className="mt-1 text-mist-200">{PUBLIC_DEPLOYMENT.networkLabel} (studionet, chain 61999)</dd>
+                </div>
+                <div>
+                  <dt className="text-[10px] uppercase tracking-wider text-mist-600">Contract</dt>
+                  <dd className="mt-1">
+                    <a
+                      className="link mono break-all"
+                      href={explorerAddressUrl(PUBLIC_DEPLOYMENT.network, PUBLIC_DEPLOYMENT.contractAddress)}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                    >
+                      {PUBLIC_DEPLOYMENT.contractAddress}
+                    </a>
+                  </dd>
+                </div>
+                <div className="sm:col-span-2">
+                  <dt className="text-[10px] uppercase tracking-wider text-mist-600">Deploy transaction</dt>
+                  <dd className="mt-1">
+                    <a
+                      className="link mono break-all"
+                      href={explorerTxUrl(PUBLIC_DEPLOYMENT.network, PUBLIC_DEPLOYMENT.deployTx)}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                    >
+                      {PUBLIC_DEPLOYMENT.deployTx}
+                    </a>
+                  </dd>
+                </div>
+              </dl>
+            </div>
+
             <div className="mt-10 grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
-              <div id="contract" className="card overflow-hidden scroll-mt-20">
+              <div className="card overflow-hidden">
                 <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-4">
                   <h3 className="text-sm font-semibold text-white">Contract API</h3>
                   <a

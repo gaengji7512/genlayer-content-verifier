@@ -15,6 +15,31 @@ caller another caller's verdict.
   <img src="public/logo.png" width="140" alt="Content Verifier logo" />
 </p>
 
+## Public deployment
+
+The hosted app at <https://genlayer-content-verifier.vercel.app> talks to **one**
+shared contract. A first-time visitor does not paste an address.
+
+| | |
+| --- | --- |
+| Network | GenLayer Studio (`studionet`, chain ID 61999) |
+| RPC | `https://studio.genlayer.com/api` |
+| Contract | [`0x5AfE10e67b8A20Dff65c62dc365a8cf3Bd9b5DeE`](https://explorer-studio.genlayer.com/address/0x5AfE10e67b8A20Dff65c62dc365a8cf3Bd9b5DeE) |
+| Deploy tx | [`0x2ae6def8d8cbe56d7735ce17ddee4388716996d87a373f2825cd280fddcce2e7`](https://explorer-studio.genlayer.com/tx/0x2ae6def8d8cbe56d7735ce17ddee4388716996d87a373f2825cd280fddcce2e7) |
+| Explorer | <https://explorer-studio.genlayer.com/address/0x5AfE10e67b8A20Dff65c62dc365a8cf3Bd9b5DeE> |
+
+**Why Studio, not Bradbury.** Reviewers need a contract a stranger can actually
+write to. Bradbury's public faucet currently requires a GitHub account older
+than three months, a public repo, and a captcha, then a wallet claim — that is
+not realistic zero-setup use. Studionet lets the app create a throwaway signer
+and credit simulator GEN through the Studio RPC (`sim_fundAccount`) with no
+purchase. Studionet state is temporary; this address is the canonical one while
+it remains readable on the Studio RPC and explorer. Bradbury is still available
+as an advanced network/address override.
+
+The frontend defaults to this network and address. An advanced override remains
+in the Contract panel if you want to point at your own deployment.
+
 ## Portal review feedback → what changed
 
 The `Projects` review on GenLayer Portal asked for request-specific results, a resume/reset
@@ -48,8 +73,9 @@ The frontend in this repository deploys to Vercel with zero configuration.
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fgaengji7512%2Fgenlayer-content-verifier)
 
 - **App**: deploy the repository root to Vercel (framework auto-detected as Next.js).
-- **Contract**: deployed separately in GenLayer Studio — see [Deploying the contract](#deploying-the-contract).
-- **Health check**: `GET /api/health` → `{"status":"ok","contract":"ContentVerifier"}`.
+- **Contract**: the hosted app uses the public Studio deployment above. You can still deploy your own — see [Deploying the contract](#deploying-the-contract).
+- **Health check**: `GET /api/health` → `{"status":"ok","contract":"ContentVerifier","network":"studionet","address":"0x5AfE10e67b8A20Dff65c62dc365a8cf3Bd9b5DeE",...}`.
+- **Analytics**: Vercel Web Analytics (`@vercel/analytics`) records visits.
 
 ## What it does
 
@@ -135,8 +161,11 @@ are judged by meaning rather than exact spelling.
 
 - **Two wallet paths** — connect an injected EIP-1193 wallet (MetaMask and compatible), or
   generate a throwaway signer with `createAccount()` that lives only in the current tab.
-- **Two networks** — GenLayer Studio (simulator) and Bradbury testnet, switchable at any
-  time; the deployed contract address is remembered per network in `localStorage`.
+- **Zero-setup default** — the console opens on GenLayer Studio with the public
+  ContentVerifier already selected, creates a throwaway signer, and funds it
+  with simulator GEN. Bradbury remains available as an advanced network.
+- **Two networks** — GenLayer Studio (default) and Bradbury testnet, switchable at any
+  time; a custom contract address is remembered per network in `localStorage`.
 - **A request card per submission** — each submit gets a `crypto.randomUUID()` request id,
   shown on its card with copy button, its own transaction hash and its own lifecycle. You
   can submit again (same URL and condition included) while earlier requests are still
@@ -167,9 +196,10 @@ are judged by meaning rather than exact spelling.
 
 | Network | Chain ID | RPC | Explorer |
 | --- | --- | --- | --- |
-| GenLayer Studio | 61999 | `https://studio.genlayer.com/api` | `https://explorer-studio.genlayer.com` |
-| Bradbury Testnet | 4221 | `https://rpc.testnet-chain.genlayer.com` | `https://explorer-bradbury.genlayer.com` |
+| GenLayer Studio (default) | 61999 | `https://studio.genlayer.com/api` | `https://explorer-studio.genlayer.com` |
+| Bradbury Testnet | 4221 | `https://rpc.bradbury.genlayer.com` | `https://scan.bradbury.genlayer.com` |
 
+Studio writes use simulator GEN. The app funds a throwaway signer automatically.
 Bradbury writes pay fees in testnet GEN. Fund a fresh signer at
 `https://testnet-faucet.genlayer.foundation`.
 
@@ -328,13 +358,17 @@ and asserts the earlier record is unchanged.
 
 ## Deploying the contract
 
+The hosted app already uses the public Studio deployment in
+[Public deployment](#public-deployment). Deploy your own instance only if you
+want a separate copy:
+
 1. Open [GenLayer Studio](https://studio.genlayer.com).
 2. Create a new contract, paste the contents of [`contract.py`](contract.py), and deploy.
-3. Pick the network you want the frontend to talk to (Studio for a fast simulation,
-   Bradbury for real validator consensus).
-4. Copy the deployed address and paste it into the **Contract** panel of the app. Use the
-   **Check** button to confirm the schema exposes `verify_url_keyword`,
-   `get_request_result`, `get_stats` and `get_limits`.
+3. Pick the network you want the frontend to talk to (Studio for the zero-setup
+   demo, Bradbury for the public testnet).
+4. Open **Contract → Advanced: override contract address**, paste the new
+   address, and save. Use **Check** to confirm the schema exposes
+   `verify_url_keyword`, `get_request_result`, `get_stats` and `get_limits`.
 
 A contract deployed from an earlier `contract.py` has no `get_request_result`; the app
 detects that and asks you to redeploy before it enables writes.
@@ -349,7 +383,8 @@ One click:
 <https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fgaengji7512%2Fgenlayer-content-verifier>
 
 Or manually: import the repository in Vercel, keep the root directory as `./`, and deploy.
-The Next.js framework preset needs no environment variables.
+The Next.js framework preset needs no environment variables. Enable Vercel Web
+Analytics on the project so `@vercel/analytics` can record visits.
 
 Optional environment variables:
 

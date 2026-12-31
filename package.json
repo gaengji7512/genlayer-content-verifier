@@ -17,7 +17,8 @@
     "test:poller": "node --test --experimental-strip-types tests/request-poller.test.ts"
   },
   "dependencies": {
-    "genlayer-js": "2.2.0",
+    "@vercel/analytics": "^2.0.1",
+    "genlayer-js": "^2.2.1",
     "next": "16.4.6",
     "react": "19.2.0",
     "react-dom": "19.2.0"

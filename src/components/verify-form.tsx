@@ -127,7 +127,7 @@ export function VerifyForm({
         <p className="text-[11px] leading-relaxed text-mist-600 sm:text-right">
           {ready
             ? "One transaction · one request_id · submit more while others run"
-            : "Connect a wallet and a verified contract address to enable writes"}
+            : "Preparing a funded Studio signer and the public contract…"}
         </p>
       </div>
     </form>
